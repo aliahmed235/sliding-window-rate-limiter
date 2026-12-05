@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="440" viewBox="0 0 700 440" role="img" aria-labelledby="title description">
+  <title id="title">A rolling window opens a slot at exactly ten seconds</title>
+  <desc id="description">The limit is three requests per client in ten seconds. At nine seconds Alice has three accepted requests at zero, two, and four seconds in the window from minus one exclusive through nine inclusive. Her attempt is blocked with HTTP 429. At ten seconds the left boundary advances to zero exclusive. The zero-second entry expires, Alice's request passes with HTTP 200, and the queue now holds two, four, and ten seconds.</desc>
+  <g aria-hidden="true" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" fill="#152b3b">
+    <rect x="2" y="2" width="696" height="436" rx="19" fill="#f8faf9" stroke="#c9d7d4" stroke-width="2"/>
+    <text x="35" y="47" font-size="29" font-weight="700">One second changes the decision</text>
+    <text x="35" y="76" font-size="19" fill="#425964">Alice’s limit · 3 requests per rolling 10 seconds</text>
+
+    <text x="35" y="122" font-size="23" font-weight="700">At 9s</text>
+    <text x="119" y="122" font-size="19" fill="#425964">Window (−1, 9]</text>
+    <rect x="497" y="97" width="154" height="34" rx="17" fill="#fbebe3"/>
+    <text x="574" y="120" font-size="18" font-weight="700" fill="#8c321b" text-anchor="middle">429 · Blocked</text>
+
+    <rect x="35" y="145" width="560" height="54" fill="#daeef1"/>
+    <path d="M35 145v54" fill="none" stroke="#397278" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <path d="M595 145v54" fill="none" stroke="#397278" stroke-width="1.5"/>
+    <path d="M35 172h616" stroke="#859da0" stroke-width="1.5"/>
+    <g fill="#0b655d">
+      <circle cx="91" cy="172" r="8"/>
+      <circle cx="203" cy="172" r="8"/>
+      <circle cx="315" cy="172" r="8"/>
+    </g>
+    <circle cx="595" cy="172" r="13" fill="#f8faf9" stroke="#983f23" stroke-width="2.5"/>
+    <path d="m590 167 10 10m0-10-10 10" stroke="#983f23" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="35" y="224" font-size="19">Queue after</text>
+    <text x="145" y="224" font-size="19" font-weight="650" font-family="ui-monospace, Consolas, monospace">[0, 2, 4]</text>
+    <path d="M35 241h616" stroke="#d5e0dd"/>
+
+    <text x="35" y="278" font-size="23" font-weight="700">At 10s</text>
+    <text x="130" y="278" font-size="19" fill="#425964">Window (0, 10]</text>
+    <rect x="497" y="253" width="154" height="34" rx="17" fill="#dcefe6"/>
+    <text x="574" y="276" font-size="18" font-weight="700" fill="#0d5749" text-anchor="middle">200 · Allowed</text>
+
+    <rect x="91" y="299" width="560" height="54" fill="#daeef1"/>
+    <path d="M91 299v54" fill="none" stroke="#397278" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <path d="M651 299v54" fill="none" stroke="#397278" stroke-width="1.5"/>
+    <path d="M35 326h616" stroke="#859da0" stroke-width="1.5"/>
+    <circle cx="91" cy="326" r="9" fill="#f8faf9" stroke="#687b83" stroke-width="2.5"/>
+    <path d="m85 332 12-12" stroke="#687b83" stroke-width="2" stroke-linecap="round"/>
+    <g fill="#0b655d">
+      <circle cx="203" cy="326" r="8"/>
+      <circle cx="315" cy="326" r="8"/>
+      <circle cx="651" cy="326" r="8"/>
+    </g>
+    <circle cx="651" cy="326" r="13" fill="none" stroke="#0b655d" stroke-width="2"/>
+    <text x="35" y="377" font-size="19">Queue after</text>
+    <text x="145" y="377" font-size="19" font-weight="650" font-family="ui-monospace, Consolas, monospace">[2, 4, 10]</text>
+    <text x="651" y="377" text-anchor="end" font-size="18" fill="#425964">0s reaches the cutoff and expires</text>
+
+    <path d="M35 398h616m-616 0v6m56-6v6m112-6v6m112-6v6m280-6v6m56-6v6" fill="none" stroke="#859da0"/>
+    <g fill="#425964" font-size="16" text-anchor="middle">
+      <text x="35" y="424">−1s</text>
+      <text x="91" y="424">0s</text>
+      <text x="203" y="424">2s</text>
+      <text x="315" y="424">4s</text>
+      <text x="595" y="424">9s</text>
+      <text x="651" y="424">10s</text>
+    </g>
+  </g>
+</svg>

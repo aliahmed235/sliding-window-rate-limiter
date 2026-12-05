@@ -1,71 +1,79 @@
 # Sliding Window Rate Limiter
 
-A Java 17 and Spring Boot demo that allows **three requests per client in any rolling ten seconds**. Send requests to one endpoint, then use a second endpoint to see exactly which accepted timestamps are still using up the client's quota.
+Alice made three requests at **0s, 2s, and 4s**. She tries again at **9s** and **10s**. Predict which attempt gets a slot under the rule **three requests per client in any rolling ten seconds**.
 
-## How a sliding window becomes a rate limiter
+![Two views of Alice's request timeline. At 9 seconds, all three earlier requests still count and the new request gets 429. At 10 seconds, the request from 0 seconds expires and the new request gets 200.](docs/rolling-window.svg)
 
-In a classic array problem, a sliding window moves across a fixed number of elements. You remove the element that leaves and add the one that enters. Here the window has a fixed **duration**, and the number of timestamps inside it can change. On every new request, the right edge moves to the current time. The left edge is ten seconds earlier.
+At 9s, the limiter keeps the queue at `[0, 2, 4]` because rejected attempts never enter it. At 10s, the oldest entry reaches the left edge of the window and leaves. The queue goes from `[0, 2, 4]` to `[2, 4]` and finally to `[2, 4, 10]`.
 
-The timestamps still inside the window are the requests that count against the limit. If there are already three, the API returns `429 Too Many Requests`. Otherwise it accepts the request and records its timestamp. This implementation is an **exact sliding window log** because it keeps the timestamp of each accepted request in the window.
+## From an array problem to an API
 
-| Alice sends a request at | Timestamps that count before deciding | Result |
+The same operation powers both examples. **Keep track of what is still inside the window.**
+
+| | Textbook sliding window | This rate limiter |
 | --- | --- | --- |
-| 0s | `[]` | `200`, record 0s |
-| 2s | `[0]` | `200`, record 2s |
-| 4s | `[0, 2]` | `200`, record 4s |
-| 9s | `[0, 2, 4]` | `429`, record nothing |
-| 10s | `[2, 4]` after the 0s entry expires | `200`, record 10s |
+| Fixed width | Three array elements | Ten seconds |
+| What leaves | The element left behind by the index | Every timestamp whose age reaches ten seconds |
+| What enters | The next element | The current timestamp if the request is accepted |
+| What you compute | A value such as the sum | The number of slots already used |
 
-A timestamp expires when its age reaches exactly ten seconds. With fixed ten-second buckets, three requests at 9.9s and three more at 10.1s could all pass because the counter resets at 10s. With the rolling window, the first three are still in scope at 10.1s.
+In an array, sliding `[2, 1, 5]` one place to `[1, 5, 1]` means subtracting `2` and adding `1`. In the limiter, a new request moves the right edge to `now`. The left edge moves to `now - 10 seconds`, so a single move can expire several timestamps. A request at 9.9s still counts at 10.1s even though a fixed ten-second bucket would have reset.
 
-## How the code works
+## Follow a request through the code
 
-1. [`RateLimiterApplication`](src/main/java/com/example/ratelimiter/RateLimiterApplication.java) starts Spring Boot and creates one shared limiter with a quota of three and a window of ten seconds.
-2. [`RateLimitFilter`](src/main/java/com/example/ratelimiter/RateLimitFilter.java) reads `X-Client-Id` for `/api/demo` and asks the limiter for a slot. It returns `400` for a missing or blank ID and `429` if the quota is full. Requests that pass reach the controller.
-3. [`SlidingWindowRateLimiter.tryAcquire`](src/main/java/com/example/ratelimiter/SlidingWindowRateLimiter.java) uses a `ConcurrentHashMap` to find a client's `ArrayDeque<Long>`. It locks that client's deque while it removes expired timestamps from the front, checks the size, and appends the current time at the back if there is room.
-4. [`DemoController`](src/main/java/com/example/ratelimiter/DemoController.java) serves the demo response and the queue snapshot. The snapshot shows only active timestamps, oldest first, and reading it uses zero slots.
+```mermaid
+flowchart TD
+    request["GET /api/demo"] --> filter["RateLimitFilter reads X-Client-Id"]
+    filter --> prune["tryAcquire removes expired timestamps"]
+    prune --> quota{"Any slots left?"}
+    quota -->|Yes| append["Append now to the client queue"]
+    append --> success["DemoController returns 200"]
+    quota -->|No| blocked["RateLimitFilter returns 429"]
+```
 
-The per-client lock keeps two simultaneous requests from both claiming the last slot. The limiter uses `System.nanoTime()` to measure elapsed time and accepts an injectable time source for tests. Each timestamp is added and removed at most once, so deque work is amortized **O(1)** per attempt. The deque stores at most **O(limit)** timestamps per client. A snapshot scans that client's deque.
+The `while` loop in [`SlidingWindowRateLimiter.tryAcquire`](src/main/java/com/example/ratelimiter/SlidingWindowRateLimiter.java) removes timestamps at or before the left edge. The quota check then uses the size of what's left. Both run while the client's deque is locked:
 
-## Run it
+```java
+while (!requests.isEmpty() && now - requests.peekFirst() >= windowNanos) {
+    requests.removeFirst();
+}
 
-Use **JDK 17** and **Maven**. From the repository directory:
+if (requests.size() >= limit) {
+    return false;
+}
+requests.addLast(now);
+return true;
+```
+
+Each client gets its own `ArrayDeque<Long>`. Locking that deque makes the cleanup, count, and append one decision, so simultaneous requests can't both take the last slot. Each timestamp enters and leaves the deque at most once, giving **amortized O(1)** deque work per attempt and **O(limit)** timestamps per client.
+
+<details>
+<summary>Try it mentally. If Alice's next request arrives at 22s, what's left in the queue?</summary>
+
+Before checking the quota, the loop removes `2`, `4`, and `10`. They're 20, 18, and 12 seconds old, respectively. The queue is empty, so the request passes and the queue becomes `[22]`.
+
+</details>
+
+[`RateLimiterApplication`](src/main/java/com/example/ratelimiter/RateLimiterApplication.java) sets the quota and uses `System.nanoTime()` for elapsed time. [`RateLimitFilter`](src/main/java/com/example/ratelimiter/RateLimitFilter.java) returns `400` for a missing or blank client ID. [`DemoController`](src/main/java/com/example/ratelimiter/DemoController.java) also serves a read-only snapshot of the active window.
+
+## Reproduce it in Postman
+
+Run the Java 17 and Spring Boot app from the repository directory:
 
 ```sh
 mvn test
 mvn spring-boot:run
 ```
 
-The demo listens on `127.0.0.1:8080`. In Postman, set the method to **GET** and add the header `X-Client-Id: alice` to both requests.
+Set the method to **GET** and add `X-Client-Id: alice` to both requests:
 
-| URL | What you see |
+| URL | What to try |
 | --- | --- |
-| `http://127.0.0.1:8080/api/demo` | A normal request. Run it four times within ten seconds for `200, 200, 200, 429`. |
-| `http://127.0.0.1:8080/api/demo/requests` | The current queue, the number of recorded requests, and the number of slots still available. |
+| `http://127.0.0.1:8080/api/demo` | Hit **Send** four times in under ten seconds. Expect `200 → 200 → 200 → 429`. |
+| `http://127.0.0.1:8080/api/demo/requests` | Inspect the queue before the first request expires. The response lists the three accepted entries, oldest first. Reading it uses zero slots. |
 
-Send one request to `/api/demo`, then inspect the queue for the same client before ten seconds pass. One possible response is:
+Look for `recordedCount` and `remaining` in the snapshot. Each entry shows the internal `timestampNanos`, its `ageMs`, and `expiresInMs`. After ten seconds without a new accepted request, the list empties. Change the header to `bob` to see a separate quota.
 
-```json
-{
-  "clientId": "alice",
-  "limit": 3,
-  "windowMs": 10000,
-  "recordedCount": 1,
-  "remaining": 2,
-  "requests": [
-    {
-      "timestampNanos": 16755815129899,
-      "ageMs": 1200,
-      "expiresInMs": 8800
-    }
-  ]
-}
-```
+[`SlidingWindowRateLimiterTest`](src/test/java/com/example/ratelimiter/SlidingWindowRateLimiterTest.java) uses a controllable clock to test the exact expiry boundary without waiting. It also checks rejected attempts, queue snapshots, separate clients, and concurrent requests.
 
-`timestampNanos` is the stored reading from the monotonic clock. Use `ageMs` and `expiresInMs` to see how long each entry has been in the window and when it will expire. Change the header to `X-Client-Id: bob` to see an independent quota.
-
-[The tests](src/test/java/com/example/ratelimiter/SlidingWindowRateLimiterTest.java) cover exact expiry, rejected requests, separate clients, queue snapshots, and concurrent requests. The expiry tests move a test clock forward so they can check the ten-second boundary without sleeping.
-
-## Demo scope
-
-The caller supplies the client ID for local testing. In an authenticated API, use a verified user or API key ID. The history lives in one application process and resets on restart. A deployment with several instances needs shared state and an atomic quota check to enforce one limit across them.
+The demo binds to localhost and uses a caller-supplied ID for learning. In an authenticated API, use a verified client ID. Multiple app instances need a shared store and an atomic quota decision to enforce one common limit.
